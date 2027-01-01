@@ -18,7 +18,7 @@ const replayBtn    = document.getElementById('replay-btn');
 const finalTextEl  = finalMessage ? finalMessage.querySelector('p') : null;
 const DEFAULT_FINAL_TEXT = "Спасибо, что ты есть 💗";
 
-// Персонализация из URL (?name=Зайка&text=люблю)
+// Персонализация из URL
 const params     = new URLSearchParams(window.location.search);
 const customName = params.get('name');
 const customText = params.get('text');
