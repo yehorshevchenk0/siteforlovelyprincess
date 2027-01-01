@@ -2,26 +2,39 @@
     box-sizing: border-box;
 }
 
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
 body {
-    font-family: Arial, sans-serif;
+    font-family: Arial, Helvetica, sans-serif;
     color: #fff;
     text-align: center;
-    margin: 0;
-    min-height: 100vh;
-    padding: 60px 16px 0;
-    overflow: hidden;
     position: relative;
 
-    /* Многослойный романтичный фон */
     background:
         radial-gradient(circle at 50% 30%, rgba(255, 77, 109, 0.16) 0%, transparent 55%),
         radial-gradient(circle at 80% 75%, rgba(138, 79, 255, 0.14) 0%, transparent 50%),
         radial-gradient(circle at 15% 80%, rgba(255, 110, 160, 0.10) 0%, transparent 50%),
         linear-gradient(160deg, #1b1226 0%, #120e1c 50%, #090710 100%);
     background-attachment: fixed;
+
+    opacity: 0;
+    transition: opacity 0.9s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
-/* Мягкие плавающие световые пятна на фоне */
+body.loaded {
+    opacity: 1;
+}
+
+/* Мягкие плавающие световые пятна */
 body::before,
 body::after {
     content: "";
@@ -61,21 +74,37 @@ body::after {
     100% { transform: translate(-70px, -40px) scale(0.92); }
 }
 
-/* Холст с частицами — позади контента */
-#bg-canvas {
+/* Все холсты не перехватывают касания */
+#bg-canvas,
+#heart-canvas,
+#fx-canvas {
     position: fixed;
     inset: 0;
     width: 100vw;
     height: 100vh;
+    pointer-events: none !important;
+}
+
+#bg-canvas {
     z-index: 1;
-    pointer-events: none;
+}
+
+#heart-canvas {
+    display: none;
+    z-index: 10;
+}
+
+#fx-canvas {
+    z-index: 30;
 }
 
 /* Стартовый блок */
 #main-content {
     position: relative;
     z-index: 2;
+    width: 100%;
     max-width: 680px;
+    padding: 24px 18px;
     margin: 0 auto;
     transition: opacity 0.6s ease, transform 0.6s ease;
 }
@@ -87,69 +116,21 @@ body::after {
 }
 
 h1 {
-    font-size: clamp(28px, 5vw, 42px);
-    margin: 0 0 16px;
+    font-size: clamp(26px, 6vw, 42px);
+    margin: 0 0 14px;
     color: #fff;
     text-shadow: 0 2px 20px rgba(255, 77, 109, 0.35);
 }
 
 p {
-    font-size: clamp(15px, 2.2vw, 18px);
+    font-size: clamp(14px, 3.8vw, 18px);
     line-height: 1.5;
     color: #e2d9f0;
-    margin: 0 auto 28px;
+    margin: 0 auto 26px;
     max-width: 600px;
 }
 
-/* Кнопка «Назад» */
-#back-btn {
-    position: fixed;
-    top: 20px;
-    left: 20px;
-    z-index: 20;
-    background: rgba(255, 255, 255, 0.08);
-    color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    padding: 8px 16px;
-    border-radius: 20px;
-    font-size: 14px;
-    cursor: pointer;
-    opacity: 0;
-    pointer-events: none;
-    backdrop-filter: blur(6px);
-    transition: opacity 0.35s ease, background 0.2s ease;
-}
-
-#back-btn:hover {
-    background: rgba(255, 255, 255, 0.18);
-}
-
-#back-btn.show {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-/* Холст сердца — над частицами, но пропускает клики к кнопке «Назад» */
-#heart-canvas {
-    position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100vh;
-    display: none;
-    z-index: 10;
-    pointer-events: none;
-}
-
-#fx-canvas {
-    position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100vh;
-    z-index: 30;
-    pointer-events: none;
-}
-
-/* Контейнер для кнопок */
+/* Ряд с кнопками */
 .btn-row {
     display: flex;
     justify-content: center;
@@ -163,69 +144,77 @@ p {
     background: linear-gradient(135deg, #ff4d6d, #ff8fa3);
     color: #fff;
     border: none;
-    padding: 14px 42px;
+    padding: 14px 36px;
     font-size: 17px;
     font-weight: bold;
     border-radius: 30px;
     cursor: pointer;
     box-shadow: 0 4px 24px rgba(255, 77, 109, 0.55);
     transition: transform 0.2s, box-shadow 0.2s;
-}
-
-#start-btn,
-#no-btn {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
 }
 
-#start-btn:hover {
-    transform: scale(1.05);
-    box-shadow: 0 6px 36px rgba(255, 77, 109, 0.85);
+#start-btn:active {
+    transform: scale(0.97);
 }
 
-/* Кнопка «Нет» */
 #no-btn {
+    position: relative;
+    z-index: 25;
+    pointer-events: none !important; /* тапы ловим вручную по координатам */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
     background: rgba(255, 255, 255, 0.08);
     color: #e2d9f0;
     border: 1px solid rgba(255, 255, 255, 0.22);
-    padding: 14px 30px;
+    padding: 14px 28px;
     font-size: 17px;
     border-radius: 30px;
-    cursor: pointer;
     backdrop-filter: blur(6px);
-    transition: background 0.2s ease;
-    user-select: none;
-    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.18s ease-out, opacity 0.3s ease;
+    will-change: transform;
 }
 
-#no-btn:hover {
-    background: rgba(255, 255, 255, 0.16);
-}
-
-/* Состояние, когда «Нет» переходит в свободный полёт по экрану */
-#no-btn.no-btn-fixed {
-    position: fixed;
-    z-index: 25;
-    /* pointer-events: none; — УБРАТЬ эту строку */
-    transition:
-        left 0.16s ease-out,
-        top 0.16s ease-out,
-        transform 0.2s ease,
-        opacity 0.3s ease;
-}
-
-/* Финальное исчезновение после нескольких побегов */
 #no-btn.no-btn-vanish {
     opacity: 0;
-    transform: scale(0.2) rotate(15deg);
 }
 
+/* Кнопка «Назад» */
+#back-btn {
+    position: fixed;
+    top: calc(16px + env(safe-area-inset-top, 0px));
+    left: 16px;
+    z-index: 40;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    padding: 9px 16px;
+    border-radius: 20px;
+    font-size: 14px;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition: opacity 0.35s ease, background 0.2s ease;
+}
+
+#back-btn.show {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Финальное сообщение снизу */
 #final-message {
     position: fixed;
     left: 50%;
-    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     transform: translate(-50%, 16px);
-    z-index: 25;
+    z-index: 35;
     width: max-content;
     max-width: calc(100vw - 32px);
     text-align: center;
@@ -257,8 +246,5 @@ p {
     cursor: pointer;
     backdrop-filter: blur(6px);
     -webkit-tap-highlight-color: transparent;
-}
-
-#replay-btn:hover {
-    background: rgba(255, 255, 255, 0.2);
+    touch-action: manipulation;
 }

@@ -1,10 +1,11 @@
 // ═══════════════════════════════════════════════════════════
-//  ЭЛЕМЕНТЫ И БАЗОВЫЕ НАСТРОЙКИ
+//  ЭЛЕМЕНТЫ
 // ═══════════════════════════════════════════════════════════
 const startBtn    = document.getElementById('start-btn');
 const noBtn       = document.getElementById('no-btn');
 const backBtn     = document.getElementById('back-btn');
 const mainContent = document.getElementById('main-content');
+
 const heartCanvas = document.getElementById('heart-canvas');
 const ctx         = heartCanvas.getContext('2d');
 const bgCanvas    = document.getElementById('bg-canvas');
@@ -14,8 +15,10 @@ const fxCtx       = fxCanvas.getContext('2d');
 
 const finalMessage = document.getElementById('final-message');
 const replayBtn    = document.getElementById('replay-btn');
+const finalTextEl  = finalMessage ? finalMessage.querySelector('p') : null;
+const DEFAULT_FINAL_TEXT = "Спасибо, что ты есть 💗";
 
-// ── Персонализация из URL (?name=Зайка&text=люблю) ────────
+// Персонализация из URL (?name=Зайка&text=люблю)
 const params     = new URLSearchParams(window.location.search);
 const customName = params.get('name');
 const customText = params.get('text');
@@ -27,20 +30,32 @@ if (customName) {
     if (h1) h1.textContent = `Привет, ${customName} 💗`;
 }
 
-// ── Настройки сердца ──────────────────────────────────────
-const MIN_FONT      = 5;
-const MAX_FONT      = 10;
-const PER_FRAME     = 4;
-
-const PULSE_SPEED   = 0.7;
-const PULSE_AMP     = 0.02;
-
+// Настройки сердца
+const MIN_FONT    = 5;
+const MAX_FONT    = 10;
+const PER_FRAME   = 4;
+const PULSE_SPEED = 0.7;
+const PULSE_AMP   = 0.02;
 const TAU = Math.PI * 2;
 
-let isActive   = false;
-let rafId      = null;
-let pulsePhase = 0;
+let isActive     = false;
+let rafId        = null;
+let pulsePhase   = 0;
 let startTimeout = null;
+
+// Состояние сердца для корректного ресайза
+let heartState = {
+    W: 0,
+    H: 0,
+    cx: 0,
+    cy: 0,
+    scale: 1,
+    fontSize: 8,
+    instances: 160,
+    progress: 0,
+    phase: 'idle', // 'idle' | 'assembling' | 'pulsing'
+    finalScheduled: false,
+};
 
 document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('loaded');
@@ -98,7 +113,7 @@ function playHeartbeatPair() {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  ОБЩАЯ ФУНКЦИЯ: маленькое сердечко
+//  МАЛЕНЬКОЕ СЕРДЕЧКО
 // ═══════════════════════════════════════════════════════════
 function drawTinyHeart(c, x, y, size, rotation) {
     c.save();
@@ -120,7 +135,7 @@ function drawTinyHeart(c, x, y, size, rotation) {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  1. ФОНОВЫЕ ПАРЯЩИЕ ЧАСТИЦЫ
+//  ФОНОВЫЕ ПАРЯЩИЕ ЧАСТИЦЫ
 // ═══════════════════════════════════════════════════════════
 const particles = [];
 let bgW = 0, bgH = 0, bgLastTime = null;
@@ -214,13 +229,13 @@ resizeBg();
 requestAnimationFrame(animateBg);
 
 // ═══════════════════════════════════════════════════════════
-//  2. СЕРДЦЕ ИЗ НАДПИСЕЙ
+//  СЕРДЦЕ ИЗ НАДПИСЕЙ
 // ═══════════════════════════════════════════════════════════
 function getHeartLayout() {
     const { W, H } = getViewport();
 
-    const bottomReserve = Math.max(110, Math.min(140, H * 0.22));
-    const topPad        = Math.max(42, Math.min(60, H * 0.08));
+    const bottomReserve = Math.max(115, Math.min(145, H * 0.22));
+    const topPad        = Math.max(46, Math.min(64, H * 0.08));
 
     const availW = W - 20;
     const availH = Math.max(160, H - topPad - bottomReserve);
@@ -303,40 +318,88 @@ function buildHeartPoints(count) {
     return pts;
 }
 
-function drawHeart(instant = false) {
-    if (rafId) cancelAnimationFrame(rafId);
+let screenPts = [];
+let pointHues = [];
 
-    const { W, H, cx, cy, scale, fontSize } = getHeartLayout();
-    const instances = W < 600 ? 150 : 180;
+function rebuildScreenPoints() {
+    const layout = getHeartLayout();
+    const instances = layout.W < 600 ? 150 : 180;
+    const pts = buildHeartPoints(instances);
 
-    const heartPts = buildHeartPoints(instances);
-    const screenPts = heartPts.map(p => ({
-        x: cx + p.x * scale,
-        y: cy - p.y * scale,
-        hue: 340 + Math.random() * 15,
-        light: 75 + Math.random() * 12,
-    }));
+    pointHues = [];
+    screenPts = pts.map(p => {
+        const hue = 340 + Math.random() * 15;
+        const light = 75 + Math.random() * 12;
+        pointHues.push({ hue, light });
+        return {
+            x: layout.cx + p.x * layout.scale,
+            y: layout.cy - p.y * layout.scale,
+        };
+    });
 
+    heartState.W = layout.W;
+    heartState.H = layout.H;
+    heartState.cx = layout.cx;
+    heartState.cy = layout.cy;
+    heartState.scale = layout.scale;
+    heartState.fontSize = layout.fontSize;
+    heartState.instances = instances;
+}
+
+function drawPartial(upTo, pulse = 1) {
+    const { W, H, cx, cy, fontSize } = heartState;
+    ctx.clearRect(0, 0, W, H);
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
     ctx.font         = `bold ${fontSize}px Arial, sans-serif`;
 
-    let current = instant ? instances : 0;
-    let lastTime = null;
-    let finalScheduled = false;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pulse, pulse);
+    ctx.translate(-cx, -cy);
 
-    function drawAllStatic() {
-        ctx.clearRect(0, 0, W, H);
-        for (let i = 0; i < screenPts.length; i++) {
-            const p = screenPts[i];
-            ctx.save();
-            ctx.fillStyle   = `hsl(${p.hue}, 100%, ${p.light}%)`;
-            ctx.shadowColor = '#ff2e63';
-            ctx.shadowBlur  = 10;
-            ctx.fillText(TEXT, p.x, p.y);
-            ctx.restore();
-        }
+    const limit = Math.min(upTo, screenPts.length);
+    for (let i = 0; i < limit; i++) {
+        const p = screenPts[i];
+        const color = pointHues[i];
+        ctx.save();
+        ctx.fillStyle   = `hsl(${color.hue}, 100%, ${color.light}%)`;
+        ctx.shadowColor = '#ff2e63';
+        ctx.shadowBlur  = 10;
+        ctx.fillText(TEXT, p.x, p.y);
+        ctx.restore();
     }
+    ctx.restore();
+}
+
+function scheduleFinalMessage() {
+    if (heartState.finalScheduled) return;
+    heartState.finalScheduled = true;
+    setTimeout(() => {
+        if (isActive && finalMessage) {
+            finalMessage.classList.add('show');
+        }
+    }, 700);
+}
+
+function startHeartAnimation(resetProgress = true) {
+    if (rafId) cancelAnimationFrame(rafId);
+
+    resizeCanvas();
+    rebuildScreenPoints();
+
+    if (resetProgress) {
+        heartState.progress = 0;
+        heartState.phase = 'assembling';
+        heartState.finalScheduled = false;
+        pulsePhase = 0;
+        if (finalMessage) finalMessage.classList.remove('show');
+        if (finalTextEl) finalTextEl.textContent = DEFAULT_FINAL_TEXT;
+    } else if (heartState.phase === 'idle') {
+        heartState.phase = 'assembling';
+    }
+
+    let lastTime = null;
 
     function frame(now) {
         if (!isActive) return;
@@ -345,30 +408,24 @@ function drawHeart(instant = false) {
         const dt = Math.min((now - lastTime) / 1000, 0.05);
         lastTime = now;
 
-        if (current < instances) {
-            for (let i = 0; i < PER_FRAME && current < instances; i++, current++) {
-                const p = screenPts[current];
-                ctx.save();
-                ctx.fillStyle   = `hsl(${p.hue}, 100%, ${p.light}%)`;
-                ctx.shadowColor = '#ff2e63';
-                ctx.shadowBlur  = 10;
-                ctx.fillText(TEXT, p.x, p.y);
-                ctx.restore();
+        if (heartState.phase === 'assembling') {
+            for (let i = 0; i < PER_FRAME && heartState.progress < heartState.instances; i++) {
+                heartState.progress++;
             }
 
-            if (current >= instances && !finalScheduled) {
-                finalScheduled = true;
-                setTimeout(() => {
-                    if (isActive && finalMessage) {
-                        finalMessage.classList.add('show');
-                    }
-                }, 700);
+            drawPartial(heartState.progress, 1);
+
+            if (heartState.progress >= heartState.instances) {
+                heartState.phase = 'pulsing';
+                pulsePhase = 0;
+                scheduleFinalMessage();
             }
 
             rafId = requestAnimationFrame(frame);
             return;
         }
 
+        // Фаза пульсации
         const prevPhase = pulsePhase;
         pulsePhase += PULSE_SPEED * dt;
 
@@ -385,37 +442,16 @@ function drawHeart(instant = false) {
         }
 
         const pulse = 1 + Math.sin(pulsePhase) * PULSE_AMP;
-
-        ctx.clearRect(0, 0, W, H);
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(pulse, pulse);
-        ctx.translate(-cx, -cy);
-
-        for (let i = 0; i < screenPts.length; i++) {
-            const p = screenPts[i];
-            ctx.save();
-            ctx.fillStyle   = `hsl(${p.hue}, 100%, ${p.light}%)`;
-            ctx.shadowColor = '#ff2e63';
-            ctx.shadowBlur  = 10;
-            ctx.fillText(TEXT, p.x, p.y);
-            ctx.restore();
-        }
-        ctx.restore();
+        drawPartial(screenPts.length, pulse);
 
         rafId = requestAnimationFrame(frame);
     }
 
-    if (instant) {
-        drawAllStatic();
-    }
-
-    lastTime = null;
     rafId = requestAnimationFrame(frame);
 }
 
 // ═══════════════════════════════════════════════════════════
-//  3. СЕРДЕЧКИ ПРИ КЛИКЕ / КАСАНИИ
+//  СЕРДЕЧКИ ПРИ КЛИКЕ / КАСАНИИ
 // ═══════════════════════════════════════════════════════════
 const burstParticles = [];
 let fxW = 0, fxH = 0;
@@ -517,27 +553,8 @@ function animateFx(now) {
     }
 }
 
-window.addEventListener('pointerdown', (e) => {
-    ensureAudio();
-    spawnHearts(e.clientX, e.clientY);
-
-    if (isActive) {
-        const layout = getHeartLayout();
-        const dist = Math.hypot(e.clientX - layout.cx, e.clientY - layout.cy);
-
-        if (dist < 85) {
-            spawnHearts(layout.cx, layout.cy - 30, 3);
-            if (finalMessage) {
-                const p = finalMessage.querySelector('p');
-                if (p) p.textContent = "Ты — моё сердце ❤️";
-                finalMessage.classList.add('show');
-            }
-        }
-    }
-});
-
 // ═══════════════════════════════════════════════════════════
-//  4. НЕУЛОВИМАЯ КНОПКА «НЕТ» (исправлено для тача)
+//  НЕУЛОВИМАЯ КНОПКА «НЕТ»
 // ═══════════════════════════════════════════════════════════
 const NO_TAUNTS = [
     "Нет",
@@ -552,36 +569,26 @@ let dodgeCount = 0;
 let isDodging = false;
 let dodgeTimer = null;
 let lastNoBtnInteract = 0;
-let noBtnPlaceholder = null;
-
-function rectsOverlap(a, b) {
-    return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
-}
+let noX = 0;
+let noY = 0;
 
 function resetNoBtn() {
     clearTimeout(dodgeTimer);
     isDodging = false;
     dodgeCount = 0;
+    noX = 0;
+    noY = 0;
 
     noBtn.textContent = "Нет";
-    noBtn.classList.remove("no-btn-fixed", "no-btn-vanish");
-    noBtn.style.left = "";
-    noBtn.style.top = "";
-    noBtn.style.transform = "";
+    noBtn.classList.remove("no-btn-vanish");
     noBtn.style.opacity = "";
-    noBtn.style.pointerEvents = "";
-
-    if (noBtnPlaceholder) {
-        noBtnPlaceholder.remove();
-        noBtnPlaceholder = null;
-    }
+    noBtn.style.transform = "";
 }
 
 function vanishNoBtn() {
     noBtn.classList.add("no-btn-vanish");
-    noBtn.style.pointerEvents = "none";
     noBtn.style.opacity = "0";
-    noBtn.style.transform = "scale(0.2) rotate(15deg)";
+    noBtn.style.transform = `translate(${noX}px, ${noY}px) scale(0.2) rotate(15deg)`;
 }
 
 function dodgeNoBtn(cursorX, cursorY) {
@@ -598,34 +605,16 @@ function dodgeNoBtn(cursorX, cursorY) {
     clearTimeout(dodgeTimer);
     dodgeTimer = setTimeout(() => {
         isDodging = false;
-    }, 320);
+    }, 260);
 
-    let rect = noBtn.getBoundingClientRect();
-
-    // Первый побег: оставляем невидимый плейсхолдер, чтобы «Ознакомиться» не сдвигалась под палец
-    if (!noBtn.classList.contains("no-btn-fixed")) {
-        noBtnPlaceholder = document.createElement("span");
-        noBtnPlaceholder.className = "no-btn-placeholder";
-        noBtnPlaceholder.style.display = "inline-block";
-        noBtnPlaceholder.style.width  = rect.width + "px";
-        noBtnPlaceholder.style.height = rect.height + "px";
-        noBtnPlaceholder.style.flexShrink = "0";
-        noBtn.parentNode.insertBefore(noBtnPlaceholder, noBtn);
-
-        noBtn.style.left = rect.left + "px";
-        noBtn.style.top  = rect.top + "px";
-        noBtn.classList.add("no-btn-fixed");
-        rect = noBtn.getBoundingClientRect();
-    }
-
+    const rect = noBtn.getBoundingClientRect();
     const { W, H } = getViewport();
     const pad = 24;
     const btnW = rect.width;
     const btnH = rect.height;
+
     const cx = rect.left + btnW / 2;
     const cy = rect.top  + btnH / 2;
-
-    const startRect = startBtn.getBoundingClientRect();
 
     let angle;
     if (typeof cursorX === "number" && typeof cursorY === "number") {
@@ -637,40 +626,64 @@ function dodgeNoBtn(cursorX, cursorY) {
         angle = Math.random() * TAU;
     }
 
-    const jump = 150 + Math.random() * 120;
-    let newLeft = cx + Math.cos(angle) * jump - btnW / 2;
-    let newTop  = cy + Math.sin(angle) * jump - btnH / 2;
+    const jump = 140 + Math.random() * 110;
+    let targetCx = cx + Math.cos(angle) * jump;
+    let targetCy = cy + Math.sin(angle) * jump;
 
-    newLeft = Math.max(pad, Math.min(W - btnW - pad, newLeft));
-    newTop  = Math.max(pad, Math.min(H - btnH - pad, newTop));
+    targetCx = Math.max(pad + btnW / 2, Math.min(W - pad - btnW / 2, targetCx));
+    targetCy = Math.max(pad + btnH / 2, Math.min(H - pad - btnH / 2, targetCy));
 
-    // Если вдруг «Нет» прилетела поверх «Ознакомиться» — выбираем другое место
-    let attempts = 0;
-    while (attempts < 12 && rectsOverlap(
-        { left: newLeft, top: newTop, right: newLeft + btnW, bottom: newTop + btnH },
-        startRect
-    )) {
-        angle = Math.random() * TAU;
-        newLeft = cx + Math.cos(angle) * jump - btnW / 2;
-        newTop  = cy + Math.sin(angle) * jump - btnH / 2;
-        newLeft = Math.max(pad, Math.min(W - btnW - pad, newLeft));
-        newTop  = Math.max(pad, Math.min(H - btnH - pad, newTop));
-        attempts++;
-    }
+    const deltaX = targetCx - cx;
+    const deltaY = targetCy - cy;
 
-    noBtn.style.left = newLeft + "px";
-    noBtn.style.top  = newTop  + "px";
+    noX += deltaX;
+    noY += deltaY;
 
     dodgeCount++;
     noBtn.textContent = NO_TAUNTS[Math.min(dodgeCount, NO_TAUNTS.length - 1)];
-
     const scale = Math.max(0.72, 1 - dodgeCount * 0.055);
-    noBtn.style.transform = `scale(${scale})`;
+    noBtn.style.transform = `translate(${noX}px, ${noY}px) scale(${scale})`;
 }
 
-// На компьютере — убегает при приближении мыши.
-// На тач-экранах pointerType === 'touch', поэтому hover-логика не мешает касанию.
-window.addEventListener("pointermove", (e) => {
+// Глобальный тап/клик
+window.addEventListener('pointerdown', (e) => {
+    // 1) Проверяем попадание в «Нет»
+    if (!mainContent.classList.contains("hidden") &&
+        noBtn && !noBtn.classList.contains("no-btn-vanish")) {
+        const rect = noBtn.getBoundingClientRect();
+        const pad = 16;
+        const hitNoBtn =
+            e.clientX >= rect.left - pad &&
+            e.clientX <= rect.right + pad &&
+            e.clientY >= rect.top - pad &&
+            e.clientY <= rect.bottom + pad;
+
+        if (hitNoBtn) {
+            e.preventDefault();
+            lastNoBtnInteract = Date.now();
+            dodgeNoBtn(e.clientX, e.clientY);
+            return;
+        }
+    }
+
+    // 2) Обычный тап: звук + сердечки
+    ensureAudio();
+    spawnHearts(e.clientX, e.clientY);
+
+    if (isActive) {
+        const dist = Math.hypot(e.clientX - heartState.cx, e.clientY - heartState.cy);
+        if (dist < 90) {
+            spawnHearts(heartState.cx, heartState.cy - 30, 3);
+            if (finalMessage) {
+                if (finalTextEl) finalTextEl.textContent = "Ты — моё сердце ❤️";
+                finalMessage.classList.add('show');
+            }
+        }
+    }
+}, { passive: false });
+
+// Наведение мыши (только ПК)
+window.addEventListener('pointermove', (e) => {
     if (e.pointerType !== "mouse") return;
     if (!noBtn || noBtn.classList.contains("no-btn-vanish")) return;
     if (mainContent.classList.contains("hidden") || isDodging) return;
@@ -685,21 +698,8 @@ window.addEventListener("pointermove", (e) => {
     }
 });
 
-noBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    lastNoBtnInteract = Date.now();
-    dodgeNoBtn(e.clientX, e.clientY);
-});
-
-noBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    lastNoBtnInteract = Date.now();
-});
-
 // ═══════════════════════════════════════════════════════════
-//  5. RESIZE / МОБИЛЬНЫЙ VIEWPORT / КНОПКИ
+//  RESIZE / КНОПКИ
 // ═══════════════════════════════════════════════════════════
 let resizeRaf = null;
 
@@ -707,21 +707,17 @@ function handleResize() {
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     resizeRaf = requestAnimationFrame(() => {
         resizeRaf = null;
+
         resizeBg();
         resizeFx();
 
         if (isActive) {
             resizeCanvas();
-            drawHeart(true);
-        }
-
-        if (noBtn.classList.contains("no-btn-fixed") &&
-            !noBtn.classList.contains("no-btn-vanish")) {
-            const rect = noBtn.getBoundingClientRect();
-            const { W, H } = getViewport();
-            const pad = 24;
-            noBtn.style.left = Math.max(pad, Math.min(W - rect.width  - pad, rect.left)) + "px";
-            noBtn.style.top  = Math.max(pad, Math.min(H - rect.height - pad, rect.top))  + "px";
+            rebuildScreenPoints();
+            const pulse = heartState.phase === 'pulsing'
+                ? 1 + Math.sin(pulsePhase) * PULSE_AMP
+                : 1;
+            drawPartial(heartState.progress, pulse);
         }
     });
 }
@@ -733,13 +729,11 @@ if (window.visualViewport) {
 }
 
 startBtn.addEventListener('click', (e) => {
-    // Защита от «призрачного» клика после нажатия «Нет»
-    if (Date.now() - lastNoBtnInteract < 450) {
+    // Защита от случайного «призрачного» клика после тапа по «Нет»
+    if (Date.now() - lastNoBtnInteract < 400) {
         e.preventDefault();
-        e.stopPropagation();
         return;
     }
-
     if (isActive) return;
 
     ensureAudio();
@@ -753,13 +747,10 @@ startBtn.addEventListener('click', (e) => {
 
     startTimeout = setTimeout(() => {
         startTimeout = null;
-        if (rafId) cancelAnimationFrame(rafId);
-        isActive   = true;
-        pulsePhase = 0;
+        isActive = true;
         heartCanvas.style.display = 'block';
         backBtn.classList.add('show');
-        resizeCanvas();
-        drawHeart(false);
+        startHeartAnimation(true);
     }, 650);
 });
 
@@ -775,12 +766,17 @@ backBtn.addEventListener('click', () => {
         rafId = null;
     }
 
+    heartState.phase = 'idle';
+    heartState.progress = 0;
+    heartState.finalScheduled = false;
+
     heartCanvas.style.display = 'none';
     ctx.clearRect(0, 0, heartCanvas.width, heartCanvas.height);
     backBtn.classList.remove('show');
     mainContent.classList.remove('hidden');
 
     if (finalMessage) finalMessage.classList.remove('show');
+    if (finalTextEl) finalTextEl.textContent = DEFAULT_FINAL_TEXT;
     resetNoBtn();
 });
 
@@ -788,9 +784,7 @@ if (replayBtn) {
     replayBtn.addEventListener('click', () => {
         ensureAudio();
         if (finalMessage) finalMessage.classList.remove('show');
-        ctx.clearRect(0, 0, heartCanvas.width, heartCanvas.height);
-        isActive = true;
-        pulsePhase = 0;
-        drawHeart(false);
+        if (finalTextEl) finalTextEl.textContent = DEFAULT_FINAL_TEXT;
+        startHeartAnimation(true);
     });
 }
