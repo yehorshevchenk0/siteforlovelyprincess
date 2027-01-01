@@ -32,10 +32,6 @@ const MIN_FONT      = 5;
 const MAX_FONT      = 10;
 const PER_FRAME     = 4;
 
-// Один параметр управляет и скоростью пульсации, и ритмом звука.
-// Период одного удара = 2π / PULSE_SPEED.
-// 0.7 ≈ один удар раз в ~9 сек (текущий медленный ритм).
-// Если захочешь чаще (например, раз в ~2.5 сек) — поставь 2.5.
 const PULSE_SPEED   = 0.7;
 const PULSE_AMP     = 0.02;
 
@@ -44,13 +40,12 @@ const TAU = Math.PI * 2;
 let isActive   = false;
 let rafId      = null;
 let pulsePhase = 0;
+let startTimeout = null;
 
-// Плавное появление страницы
 document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('loaded');
 });
 
-// ── Размеры видимой области (важно для мобильных) ─────────
 function getViewport() {
     const vv = window.visualViewport;
     return {
@@ -60,7 +55,7 @@ function getViewport() {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  ЗВУК СЕРДЦЕБИЕНИЯ (Web Audio API, синхронизирован с пульсом)
+//  ЗВУК СЕРДЦЕБИЕНИЯ (синхронизирован с пульсом)
 // ═══════════════════════════════════════════════════════════
 let audioCtx = null;
 
@@ -95,7 +90,6 @@ function thump(time, freq, volume) {
     osc.stop(time + 0.25);
 }
 
-// Один удар «тук-тук» точно в момент визуального пика пульса
 function playHeartbeatPair() {
     if (!audioCtx || audioCtx.state !== 'running') return;
     const now = audioCtx.currentTime + 0.01;
@@ -220,24 +214,20 @@ resizeBg();
 requestAnimationFrame(animateBg);
 
 // ═══════════════════════════════════════════════════════════
-//  2. СЕРДЦЕ ИЗ НАДПИСЕЙ (поднято выше, с запасом под текст)
+//  2. СЕРДЦЕ ИЗ НАДПИСЕЙ
 // ═══════════════════════════════════════════════════════════
 function getHeartLayout() {
     const { W, H } = getViewport();
 
-    // Запас снизу под «Спасибо, что ты есть» + кнопку + safe-area
     const bottomReserve = Math.max(110, Math.min(140, H * 0.22));
     const topPad        = Math.max(42, Math.min(60, H * 0.08));
 
     const availW = W - 20;
     const availH = Math.max(160, H - topPad - bottomReserve);
 
-    // Сердце с учётом свечения занимает ~35 единиц по ширине и высоте
     const scale = Math.min(availW / 35, availH / 35);
 
     const cx = W / 2;
-    // Центр доступной области по вертикали; чуть корректируем,
-    // т.к. визуальный центр параметрического сердца смещён вниз на ~2.5*scale
     const boxCenterY = topPad + availH / 2;
     const cy = boxCenterY - 2.5 * scale;
 
@@ -355,7 +345,6 @@ function drawHeart(instant = false) {
         const dt = Math.min((now - lastTime) / 1000, 0.05);
         lastTime = now;
 
-        // ── Фаза 1: сборка сердца ─────────────────────────
         if (current < instances) {
             for (let i = 0; i < PER_FRAME && current < instances; i++, current++) {
                 const p = screenPts[current];
@@ -380,11 +369,9 @@ function drawHeart(instant = false) {
             return;
         }
 
-        // ── Фаза 2: пульсация + звук строго по фазе ───────
         const prevPhase = pulsePhase;
         pulsePhase += PULSE_SPEED * dt;
 
-        // Пик пульсации: sin(pulsePhase) == 1 → pulsePhase = π/2 + 2πn
         const prevMod = ((prevPhase % TAU) + TAU) % TAU;
         const currMod = ((pulsePhase % TAU) + TAU) % TAU;
         const peakMod = Math.PI / 2;
@@ -423,6 +410,7 @@ function drawHeart(instant = false) {
         drawAllStatic();
     }
 
+    lastTime = null;
     rafId = requestAnimationFrame(frame);
 }
 
@@ -541,7 +529,7 @@ window.addEventListener('pointerdown', (e) => {
             spawnHearts(layout.cx, layout.cy - 30, 3);
             if (finalMessage) {
                 const p = finalMessage.querySelector('p');
-                if (p) p.textContent = "Спасибо, что ты есть 💗";
+                if (p) p.textContent = "Ты — моё сердце ❤️";
                 finalMessage.classList.add('show');
             }
         }
@@ -549,7 +537,7 @@ window.addEventListener('pointerdown', (e) => {
 });
 
 // ═══════════════════════════════════════════════════════════
-//  4. НЕУЛОВИМАЯ КНОПКА «НЕТ»
+//  4. НЕУЛОВИМАЯ КНОПКА «НЕТ» (исправлено для тача)
 // ═══════════════════════════════════════════════════════════
 const NO_TAUNTS = [
     "Нет",
@@ -563,6 +551,12 @@ const MAX_DODGES = 5;
 let dodgeCount = 0;
 let isDodging = false;
 let dodgeTimer = null;
+let lastNoBtnInteract = 0;
+let noBtnPlaceholder = null;
+
+function rectsOverlap(a, b) {
+    return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
+}
 
 function resetNoBtn() {
     clearTimeout(dodgeTimer);
@@ -576,6 +570,11 @@ function resetNoBtn() {
     noBtn.style.transform = "";
     noBtn.style.opacity = "";
     noBtn.style.pointerEvents = "";
+
+    if (noBtnPlaceholder) {
+        noBtnPlaceholder.remove();
+        noBtnPlaceholder = null;
+    }
 }
 
 function vanishNoBtn() {
@@ -601,19 +600,32 @@ function dodgeNoBtn(cursorX, cursorY) {
         isDodging = false;
     }, 320);
 
-    const rect = noBtn.getBoundingClientRect();
+    let rect = noBtn.getBoundingClientRect();
 
+    // Первый побег: оставляем невидимый плейсхолдер, чтобы «Ознакомиться» не сдвигалась под палец
     if (!noBtn.classList.contains("no-btn-fixed")) {
+        noBtnPlaceholder = document.createElement("span");
+        noBtnPlaceholder.className = "no-btn-placeholder";
+        noBtnPlaceholder.style.display = "inline-block";
+        noBtnPlaceholder.style.width  = rect.width + "px";
+        noBtnPlaceholder.style.height = rect.height + "px";
+        noBtnPlaceholder.style.flexShrink = "0";
+        noBtn.parentNode.insertBefore(noBtnPlaceholder, noBtn);
+
         noBtn.style.left = rect.left + "px";
         noBtn.style.top  = rect.top + "px";
         noBtn.classList.add("no-btn-fixed");
+        rect = noBtn.getBoundingClientRect();
     }
 
+    const { W, H } = getViewport();
     const pad = 24;
     const btnW = rect.width;
     const btnH = rect.height;
     const cx = rect.left + btnW / 2;
     const cy = rect.top  + btnH / 2;
+
+    const startRect = startBtn.getBoundingClientRect();
 
     let angle;
     if (typeof cursorX === "number" && typeof cursorY === "number") {
@@ -629,8 +641,22 @@ function dodgeNoBtn(cursorX, cursorY) {
     let newLeft = cx + Math.cos(angle) * jump - btnW / 2;
     let newTop  = cy + Math.sin(angle) * jump - btnH / 2;
 
-    newLeft = Math.max(pad, Math.min(window.innerWidth  - btnW - pad, newLeft));
-    newTop  = Math.max(pad, Math.min(window.innerHeight - btnH - pad, newTop));
+    newLeft = Math.max(pad, Math.min(W - btnW - pad, newLeft));
+    newTop  = Math.max(pad, Math.min(H - btnH - pad, newTop));
+
+    // Если вдруг «Нет» прилетела поверх «Ознакомиться» — выбираем другое место
+    let attempts = 0;
+    while (attempts < 12 && rectsOverlap(
+        { left: newLeft, top: newTop, right: newLeft + btnW, bottom: newTop + btnH },
+        startRect
+    )) {
+        angle = Math.random() * TAU;
+        newLeft = cx + Math.cos(angle) * jump - btnW / 2;
+        newTop  = cy + Math.sin(angle) * jump - btnH / 2;
+        newLeft = Math.max(pad, Math.min(W - btnW - pad, newLeft));
+        newTop  = Math.max(pad, Math.min(H - btnH - pad, newTop));
+        attempts++;
+    }
 
     noBtn.style.left = newLeft + "px";
     noBtn.style.top  = newTop  + "px";
@@ -642,7 +668,10 @@ function dodgeNoBtn(cursorX, cursorY) {
     noBtn.style.transform = `scale(${scale})`;
 }
 
-window.addEventListener("mousemove", (e) => {
+// На компьютере — убегает при приближении мыши.
+// На тач-экранах pointerType === 'touch', поэтому hover-логика не мешает касанию.
+window.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
     if (!noBtn || noBtn.classList.contains("no-btn-vanish")) return;
     if (mainContent.classList.contains("hidden") || isDodging) return;
 
@@ -658,7 +687,15 @@ window.addEventListener("mousemove", (e) => {
 
 noBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    e.stopPropagation();
+    lastNoBtnInteract = Date.now();
     dodgeNoBtn(e.clientX, e.clientY);
+});
+
+noBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    lastNoBtnInteract = Date.now();
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -681,9 +718,10 @@ function handleResize() {
         if (noBtn.classList.contains("no-btn-fixed") &&
             !noBtn.classList.contains("no-btn-vanish")) {
             const rect = noBtn.getBoundingClientRect();
+            const { W, H } = getViewport();
             const pad = 24;
-            noBtn.style.left = Math.max(pad, Math.min(window.innerWidth  - rect.width  - pad, rect.left)) + "px";
-            noBtn.style.top  = Math.max(pad, Math.min(window.innerHeight - rect.height - pad, rect.top))  + "px";
+            noBtn.style.left = Math.max(pad, Math.min(W - rect.width  - pad, rect.left)) + "px";
+            noBtn.style.top  = Math.max(pad, Math.min(H - rect.height - pad, rect.top))  + "px";
         }
     });
 }
@@ -694,13 +732,27 @@ if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', handleResize);
 }
 
-startBtn.addEventListener('click', () => {
-    // Аудио обязательно инициализируем синхронно внутри клика (требование iOS/Android)
+startBtn.addEventListener('click', (e) => {
+    // Защита от «призрачного» клика после нажатия «Нет»
+    if (Date.now() - lastNoBtnInteract < 450) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
+
+    if (isActive) return;
+
     ensureAudio();
+
+    if (startTimeout) {
+        clearTimeout(startTimeout);
+        startTimeout = null;
+    }
 
     mainContent.classList.add('hidden');
 
-    setTimeout(() => {
+    startTimeout = setTimeout(() => {
+        startTimeout = null;
         if (rafId) cancelAnimationFrame(rafId);
         isActive   = true;
         pulsePhase = 0;
@@ -712,6 +764,11 @@ startBtn.addEventListener('click', () => {
 });
 
 backBtn.addEventListener('click', () => {
+    if (startTimeout) {
+        clearTimeout(startTimeout);
+        startTimeout = null;
+    }
+
     isActive = false;
     if (rafId) {
         cancelAnimationFrame(rafId);
@@ -732,6 +789,7 @@ if (replayBtn) {
         ensureAudio();
         if (finalMessage) finalMessage.classList.remove('show');
         ctx.clearRect(0, 0, heartCanvas.width, heartCanvas.height);
+        isActive = true;
         pulsePhase = 0;
         drawHeart(false);
     });

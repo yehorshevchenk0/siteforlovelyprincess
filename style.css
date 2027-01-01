@@ -155,7 +155,7 @@ p {
     justify-content: center;
     align-items: center;
     gap: 14px;
-    min-height: 52px; /* чтобы верстка не прыгала, когда «Нет» улетит */
+    min-height: 52px;
     position: relative;
 }
 
@@ -170,6 +170,12 @@ p {
     cursor: pointer;
     box-shadow: 0 4px 24px rgba(255, 77, 109, 0.55);
     transition: transform 0.2s, box-shadow 0.2s;
+}
+
+#start-btn,
+#no-btn {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
 }
 
 #start-btn:hover {
@@ -200,7 +206,7 @@ p {
 #no-btn.no-btn-fixed {
     position: fixed;
     z-index: 25;
-    pointer-events: none; /* не может перекрыть или перехватить клик по «Ознакомиться» */
+    /* pointer-events: none; — УБРАТЬ эту строку */
     transition:
         left 0.16s ease-out,
         top 0.16s ease-out,
