@@ -541,7 +541,7 @@ window.addEventListener('pointerdown', (e) => {
             spawnHearts(layout.cx, layout.cy - 30, 3);
             if (finalMessage) {
                 const p = finalMessage.querySelector('p');
-                if (p) p.textContent = "Ты — моё сердце ❤️";
+                if (p) p.textContent = "Спасибо, что ты есть 💗";
                 finalMessage.classList.add('show');
             }
         }
